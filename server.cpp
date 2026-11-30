@@ -5,6 +5,7 @@
 
 #include <errno.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,6 +44,14 @@ static bool parse_port(int argc, char *argv[], int *out_port) {
 }
 
 int main(int argc, char *argv[]) {
+    sigset_t blocked_mask, original_mask;
+    sigemptyset(&blocked_mask);
+    sigaddset(&blocked_mask, SIGHUP);
+    if (sigprocmask(SIG_BLOCK, &blocked_mask, &original_mask) == -1) {
+        perror("sigprocmask");
+        return EXIT_FAILURE;
+    }
+
     int port = 0;
     if (!parse_port(argc, argv, &port)) {
         return EXIT_FAILURE;
@@ -88,16 +97,7 @@ int main(int argc, char *argv[]) {
         close(server_fd);
         return EXIT_FAILURE;
     }
-
-    sigset_t blocked_mask, original_mask;
-    sigemptyset(&blocked_mask);
-    sigaddset(&blocked_mask, SIGHUP);
-    if (sigprocmask(SIG_BLOCK, &blocked_mask, &original_mask) == -1) {
-        perror("sigprocmask");
-        close(server_fd);
-        return EXIT_FAILURE;
-    }
-
+    
     printf("[server] порт %d, PID = %d\n", port, getpid());
     fflush(stdout);
 
@@ -184,5 +184,4 @@ int main(int argc, char *argv[]) {
     sigprocmask(SIG_SETMASK, &original_mask, NULL);
     
     return EXIT_SUCCESS;
-
 }
