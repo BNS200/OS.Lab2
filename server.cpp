@@ -101,6 +101,88 @@ int main(int argc, char *argv[]) {
     printf("[server] порт %d, PID = %d\n", port, getpid());
     fflush(stdout);
 
+    int client_fd = -1;
+    int received_total = 0;
+    int running = 1;
+
+    while (running) {
+        fd_set read_fds;
+        FD_ZERO(&read_fds);
+        FD_SET(server_fd, &read_fds);
+        int max_fd = server_fd;
+        if (client_fd != -1) {
+            FD_SET(client_fd, &read_fds);
+            if (client_fd > max_fd) {
+                max_fd = client_fd;
+            }    
+        }
+
+        int ready = pselect(max_fd + 1, &read_fds, NULL, NULL, NULL, &original_mask);
+
+        if (ready == -1) {
+            if (errno == EINTR) {
+            } else {
+                perror("pselect"); 
+                break;
+            }
+        }
+
+        if (was_sighup) {
+            was_sighup = 0;
+            printf("[server] получен SIGHUP, продолжаем работу\n");
+            fflush(stdout);
+        }
+
+        if (ready <= 0) 
+            continue;
+
+        if (FD_ISSET(server_fd, &read_fds)) {
+            int new_fd = accept(server_fd, NULL, NULL);
+            
+            if (new_fd == -1) {
+                if (errno != EINTR && errno != EAGAIN){
+                    perror("accept");
+                } 
+            }   else if (client_fd == -1) {
+                    client_fd = new_fd;
+                    printf("[server] принято (fd=%d), оставляем\n", new_fd);
+                    fflush(stdout);
+            }   else {
+                    printf("[server] ещё одно (fd=%d), закрываем\n", new_fd);
+                    fflush(stdout);
+                    close(new_fd);
+            }
+        }
+
+        if (client_fd != -1 && FD_ISSET(client_fd, &read_fds)) {
+            char buffer[4096];
+            ssize_t received = recv(client_fd, buffer, sizeof(buffer), 0);
+            if (received > 0) {
+                received_total += (int)received;
+                printf("[server] получено %zd байт (всего %d)\n", received, received_total);
+                fflush(stdout);
+            } else if (received == 0) {
+                printf("[server] клиент закрыл (fd=%d)\n", client_fd);
+                fflush(stdout);
+                close(client_fd);
+                client_fd = -1;
+            } else {
+                if (errno != EINTR) { 
+                    perror("recv"); 
+                    close(client_fd); 
+                    client_fd = -1; 
+                }
+            }
+        }
+    }
+
+    if (client_fd != -1) {
+        close(client_fd);
+    }
+    
     close(server_fd);
+    sigprocmask(SIG_SETMASK, &original_mask, NULL);
+    
     return EXIT_SUCCESS;
+
 }
